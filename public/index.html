@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuthBlock MVP</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 2rem 1rem;
+        color: #111827;
+      }
+      h1 {
+        margin-bottom: 0.5rem;
+      }
+      .card {
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 1rem;
+        margin: 1rem 0;
+      }
+      button {
+        border: none;
+        background: #2563eb;
+        color: white;
+        padding: 0.65rem 1rem;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      code {
+        background: #f3f4f6;
+        padding: 0.1rem 0.3rem;
+        border-radius: 4px;
+      }
+      .ok {
+        color: #065f46;
+      }
+      .error {
+        color: #991b1b;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>AuthBlock MVP</h1>
+    <p>Login Web3 con challenge-response y validacion on-chain.</p>
+
+    <div class="card">
+      <h3>1) Wallet</h3>
+      <p><strong>Project ID:</strong> <span id="projectId">-</span></p>
+      <p><strong>Address:</strong> <span id="address">No conectada</span></p>
+      <p><strong>Chain ID:</strong> <span id="chainId">-</span></p>
+      <button id="connectButton">Conectar MetaMask</button>
+    </div>
+
+    <div class="card">
+      <h3>2) Autenticacion</h3>
+      <button id="loginButton" disabled>Firmar y autenticar</button>
+      <p><strong>Token:</strong> <span id="token">-</span></p>
+      <button id="meButton" disabled>Consultar /me</button>
+      <pre id="meResult"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Estado</h3>
+      <p id="status">Esperando accion...</p>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/ethers@6.16.0/dist/ethers.umd.min.js"></script>
+    <script src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuthBlock Admin</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 2rem 1rem;
+        color: #111827;
+      }
+      .card {
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 1rem;
+        margin: 1rem 0;
+      }
+      input, textarea {
+        width: 100%;
+        padding: 0.6rem;
+        margin-top: 0.35rem;
+        margin-bottom: 0.8rem;
+      }
+      button {
+        border: none;
+        background: #2563eb;
+        color: white;
+        padding: 0.65rem 1rem;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      code {
+        background: #f3f4f6;
+        padding: 0.1rem 0.3rem;
+        border-radius: 4px;
+      }
+      .project {
+        border-top: 1px solid #e5e7eb;
+        padding-top: 0.8rem;
+        margin-top: 0.8rem;
+      }
+      pre {
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>AuthBlock Admin</h1>
+    <p>Gestiona proyectos protegidos por la API de autenticación Web3.</p>
+
+    <div class="card">
+      <h3>Admin key</h3>
+      <input id="adminKey" placeholder="ADMIN_API_KEY" />
+      <button id="loadProjectsBtn">Cargar proyectos</button>
+    </div>
+
+    <div class="card">
+      <h3>Crear proyecto</h3>
+      <label>Nombre</label>
+      <input id="name" placeholder="Mi App Cliente" />
+      <label>Project ID (a-z, 0-9, -)</label>
+      <input id="projectIdInput" placeholder="mi-app" />
+      <label>Origins permitidos (uno por línea, usa * para todos)</label>
+      <textarea id="origins" rows="3">*</textarea>
+      <label>Chain IDs permitidos (separados por coma)</label>
+      <input id="chainIds" placeholder="11155111" value="11155111" />
+      <button id="createBtn">Crear proyecto</button>
+      <p id="createStatus"></p>
+    </div>
+
+    <div class="card">
+      <h3>Proyectos</h3>
+      <div id="projectsList"></div>
+    </div>
+
+    <script src="./admin.js"></script>
+  </body>
+</html>
