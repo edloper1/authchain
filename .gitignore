@@ -1,3 +1,13 @@
 node_modules/
 .env
 npm-debug.log*
+
+# Hardhat
+artifacts/
+cache/
+typechain-types/
+
+# SQLite
+data/authblock.db
+data/authblock.db-shm
+data/authblock.db-wal

@@ -13,23 +13,62 @@ Autenticacion Web3 sin contrasenas estilo mini-Auth0. El usuario firma un mensaj
 
 ## Contrato IdentityAuth
 
+El contrato vive en `contracts/IdentityAuth.sol`. Solo tiene dos funciones:
+
 ```solidity
-// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
-
-contract IdentityAuth {
-    mapping(address => bool) private registeredUsers;
-    event UserRegistered(address user);
-
-    function registerIdentity() external;      // registra msg.sender
-    function isRegistered(address user) external view returns (bool);
-}
+function registerIdentity() external;                          // registra msg.sender
+function isRegistered(address user) external view returns (bool);
 ```
 
-El contrato actualmente en uso en Sepolia:
+El contrato actualmente desplegado en Sepolia:
 `0x99166182aBEBE163c415149d0BBbab37d3676e5D`
 
-Para registrar una wallet: llamar `registerIdentity()` desde Remix con Injected Provider (MetaMask en Sepolia).
+### Despliegue con Hardhat
+
+Agrega `DEPLOYER_PRIVATE_KEY` a tu `.env` (la private key de la wallet que pagará el gas) y ejecuta:
+
+```bash
+# Compilar el contrato
+npx hardhat compile
+
+# Desplegar en red local (sin gastar ETH)
+npx hardhat node                                               # terminal 1
+npx hardhat run scripts/deploy.js --network localhost         # terminal 2
+
+# Desplegar en Sepolia
+npx hardhat run scripts/deploy.js --network sepolia
+```
+
+El script actualiza `CONTRACT_ADDRESS` en `.env` automáticamente y registra la wallet del deployer.
+
+### Registrar wallets adicionales
+
+```bash
+# Registra la wallet del deployer (por defecto)
+npx hardhat run scripts/register.js --network sepolia
+
+# Registra otra wallet por su private key
+REGISTER_PRIVATE_KEY=0xClave npx hardhat run scripts/register.js --network sepolia
+
+# En local: registra todas las cuentas de prueba de Hardhat (tienen ETH)
+ALL_ACCOUNTS=true npx hardhat run scripts/register.js --network localhost
+```
+
+> Nota: `registerIdentity()` usa `msg.sender`, por lo que registrar una wallet requiere su private key.
+> Cada usuario puede registrarse a sí mismo llamando al contrato desde MetaMask.
+
+### Verificar estado de registro
+
+```bash
+# Verifica la wallet del deployer
+npx hardhat run scripts/check.js --network sepolia
+
+# Verifica una dirección específica
+CHECK_ADDRESS=0xTuDireccion npx hardhat run scripts/check.js --network sepolia
+
+# Verifica todas las cuentas locales
+ALL_ACCOUNTS=true npx hardhat run scripts/check.js --network localhost
+```
 
 ## Configuracion
 

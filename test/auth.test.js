@@ -7,6 +7,8 @@ process.env.JWT_SECRET = "test-secret";
 process.env.CHALLENGE_TTL_MS = "1200";
 process.env.ADMIN_API_KEY = "test-admin";
 process.env.DEFAULT_PROJECT_ID = "demo-app";
+process.env.DB_PATH = ":memory:";
+process.env.PROJECTS_FILE_PATH = "/nonexistent/projects.json";
 
 const request = require("supertest");
 const { ethers } = require("ethers");
