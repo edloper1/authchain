@@ -89,7 +89,7 @@ const RATE_LIMIT_MAX = 25;
 
 app.use(cors({ origin: FRONTEND_ORIGIN === "*" ? true : FRONTEND_ORIGIN }));
 app.use(express.json());
-app.use(express.static(path.join(__dirname, "public")));
+app.use(express.static(path.join(__dirname, "legacy")));
 app.disable("x-powered-by");
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -540,7 +540,7 @@ async function handleVerify(req, res, project) {
 // ---------------------------------------------------------------------------
 
 app.get("/admin", (req, res) => {
-  res.sendFile(path.join(__dirname, "public", "admin.html"));
+  res.sendFile(path.join(__dirname, "legacy", "admin.html"));
 });
 
 app.get("/api/admin/projects", requireAdmin, (req, res) => {

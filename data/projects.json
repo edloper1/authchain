@@ -4,24 +4,16 @@
       "id": "demo-app",
       "name": "Proyecto Demo",
       "secret": "abs_0f7bd6843ba07ff20e13550b673fddc9",
-      "allowedOrigins": [
-        "*"
-      ],
-      "allowedChainIds": [
-        11155111
-      ],
+      "allowedOrigins": ["*"],
+      "allowedChainIds": [31337],
       "createdAt": "2026-04-25T06:21:25.650Z"
     },
     {
       "id": "app-cliente",
       "name": "App Cliente",
       "secret": "abs_450ffc9c6ac5fe394310394ab8742247",
-      "allowedOrigins": [
-        "*"
-      ],
-      "allowedChainIds": [
-        11155111
-      ],
+      "allowedOrigins": ["*"],
+      "allowedChainIds": [31337],
       "createdAt": "2026-04-25T06:21:27.315Z"
     }
   ]
