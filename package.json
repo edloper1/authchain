@@ -6,14 +6,22 @@
   "scripts": {
     "dev": "nodemon server.js",
     "start": "node server.js",
+    "build:frontend": "cd frontend && pnpm install && pnpm build",
+    "build": "npm run build:frontend",
     "test": "node --test",
     "compile": "hardhat compile",
     "deploy:local": "hardhat run scripts/deploy.js --network localhost",
     "deploy:sepolia": "hardhat run scripts/deploy.js --network sepolia",
+    "deploy:polygon": "hardhat run scripts/deploy.js --network polygon",
+    "deploy:base": "hardhat run scripts/deploy.js --network base",
     "register:local": "hardhat run scripts/register.js --network localhost",
     "register:sepolia": "hardhat run scripts/register.js --network sepolia",
+    "register:polygon": "hardhat run scripts/register.js --network polygon",
+    "register:base": "hardhat run scripts/register.js --network base",
     "check:local": "hardhat run scripts/check.js --network localhost",
-    "check:sepolia": "hardhat run scripts/check.js --network sepolia"
+    "check:sepolia": "hardhat run scripts/check.js --network sepolia",
+    "check:polygon": "hardhat run scripts/check.js --network polygon",
+    "check:base": "hardhat run scripts/check.js --network base"
   },
   "keywords": [],
   "author": "",

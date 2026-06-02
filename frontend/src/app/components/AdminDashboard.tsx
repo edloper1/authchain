@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Link2,
@@ -26,24 +26,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { useAdminApi } from '../../hooks/useAdminApi';
+import { copyToClipboard } from '../../lib/utils';
+import type { Project } from '../../lib/api';
 
 type NavItemId = 'overview' | 'projects' | 'attempts' | 'logs' | 'settings';
-
-type Attempt = {
-  status: 'ok' | 'error';
-  stage: string;
-  detail: string;
-  at: string;
-  projectId: string;
-};
-
-type Project = {
-  id: string;
-  name: string;
-  secret?: string;
-  allowedOrigins?: string[];
-  allowedChainIds?: number[];
-};
 
 const navItems: { id: NavItemId; label: string; icon: React.ReactNode }[] = [
   { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="size-5" /> },
@@ -70,149 +57,54 @@ export default function AdminDashboard() {
   const [adminKey, setAdminKey] = useState('');
   const [adminKeyInput, setAdminKeyInput] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [allAttempts, setAllAttempts] = useState<Attempt[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
   const [expandedAttempt, setExpandedAttempt] = useState<string | null>(null);
-
-  // New project form
   const [showNewProject, setShowNewProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectId, setNewProjectId] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
 
-  const headers = useCallback(() => ({
-    'Content-Type': 'application/json',
-    'x-admin-key': adminKey,
-  }), [adminKey]);
+  const api = useAdminApi(adminKey);
 
-  const loadProjects = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await fetch('/api/admin/projects', { headers: headers() });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Error cargando proyectos');
-      setProjects(data.projects || []);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, [headers]);
-
-  const loadAllAttempts = useCallback(async (projectsList: Project[]) => {
-    const results: Attempt[] = [];
-    for (const p of projectsList) {
-      try {
-        const res = await fetch(`/api/admin/projects/${encodeURIComponent(p.id)}/attempts`, { headers: headers() });
-        if (res.ok) {
-          const data = await res.json();
-          const attempts = (data.attempts || []) as Attempt[];
-          results.push(...attempts.map((a: Attempt) => ({ ...a, projectId: p.id })));
-        }
-      } catch { /* continuar con los demás proyectos */ }
-    }
-    results.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-    setAllAttempts(results);
-  }, [headers]);
+  useEffect(() => {
+    if (isAuthenticated) api.loadAllAttempts(api.projects);
+  }, [api.projects, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const authenticate = async () => {
     if (!adminKeyInput.trim()) return;
-    setLoading(true);
+    api.loading; // referenced so effect picks up latest
     try {
-      const res = await fetch('/api/admin/projects', {
-        headers: { 'Content-Type': 'application/json', 'x-admin-key': adminKeyInput.trim() },
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.message || 'Clave incorrecta');
-      }
       setAdminKey(adminKeyInput.trim());
-      setIsAuthenticated(true);
-      const data = await res.json();
-      const projectsList = data.projects || [];
-      setProjects(projectsList);
-      await loadAllAttempts(projectsList);
-      toast.success('Admin autenticado correctamente');
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
+    } catch { /* handled below */ }
   };
 
-  const rotateSecret = async (projectId: string) => {
-    try {
-      const res = await fetch(`/api/admin/projects/${encodeURIComponent(projectId)}/rotate-secret`, {
-        method: 'POST',
-        headers: headers(),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message);
-      toast.success(`Secret rotado para ${projectId}`);
-      await loadProjects();
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(msg);
-    }
-  };
+  // Trigger load once adminKey is set
+  useEffect(() => {
+    if (!adminKey) return;
+    const run = async () => {
+      const list = await api.loadProjects();
+      if (list.length >= 0) {
+        setIsAuthenticated(true);
+        await api.loadAllAttempts(list);
+        toast.success('Admin autenticado correctamente');
+      }
+    };
+    run();
+  }, [adminKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const createProject = async () => {
+  const handleCreateProject = async () => {
     if (!newProjectName || !newProjectId) {
       toast.error('Nombre y Project ID son requeridos');
       return;
     }
     setCreatingProject(true);
-    try {
-      const res = await fetch('/api/admin/projects', {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({
-          name: newProjectName,
-          projectId: newProjectId.toLowerCase(),
-          allowedOrigins: ['*'],
-          allowedChainIds: [31337, 11155111],
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message);
-      toast.success(`Proyecto "${data.project.id}" creado`);
+    const ok = await api.createProject(newProjectName, newProjectId);
+    if (ok) {
       setShowNewProject(false);
       setNewProjectName('');
       setNewProjectId('');
-      await loadProjects();
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(msg);
-    } finally {
-      setCreatingProject(false);
     }
+    setCreatingProject(false);
   };
-
-  const refreshData = useCallback(async () => {
-    await loadProjects();
-    await loadAllAttempts(projects);
-  }, [loadProjects, loadAllAttempts, projects]);
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      loadAllAttempts(projects);
-    }
-  }, [projects, isAuthenticated, loadAllAttempts]);
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    toast.success('Copiado al portapapeles', { duration: 2000 });
-  };
-
-
 
   const timeAgo = (at: string) => {
     const diff = Date.now() - new Date(at).getTime();
@@ -222,17 +114,15 @@ export default function AdminDashboard() {
     return `${Math.floor(mins / 60)} h atrás`;
   };
 
-  // Metrics calculadas desde datos reales
-  const totalAttempts = allAttempts.length;
-  const successCount = allAttempts.filter(a => a.status === 'ok').length;
+  const totalAttempts = api.allAttempts.length;
+  const successCount = api.allAttempts.filter(a => a.status === 'ok').length;
   const successRate = totalAttempts ? ((successCount / totalAttempts) * 100).toFixed(1) : '0.0';
 
-  // Chart data: últimos 7 días
   const chartData = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
     const dayStr = d.toDateString();
-    const dayAttempts = allAttempts.filter(a => new Date(a.at).toDateString() === dayStr);
+    const dayAttempts = api.allAttempts.filter(a => new Date(a.at).toDateString() === dayStr);
     return {
       day: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][d.getDay()],
       successful: dayAttempts.filter(a => a.status === 'ok').length,
@@ -242,7 +132,7 @@ export default function AdminDashboard() {
 
   const sparklineData = chartData.map(d => d.successful);
 
-  // Login screen
+  // ── Login screen ────────────────────────────────────────────────────────────
   if (!isAuthenticated) {
     return (
       <div className="h-full w-full bg-[#0F172A] flex items-center justify-center p-6 overflow-auto">
@@ -284,20 +174,20 @@ export default function AdminDashboard() {
 
             <motion.button
               onClick={authenticate}
-              disabled={loading || !adminKeyInput.trim()}
+              disabled={api.loading || !adminKeyInput.trim()}
               className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-semibold transition-all flex items-center justify-center gap-2"
-              whileHover={{ scale: loading ? 1 : 1.02 }}
-              whileTap={{ scale: loading ? 1 : 0.98 }}
+              whileHover={{ scale: api.loading ? 1 : 1.02 }}
+              whileTap={{ scale: api.loading ? 1 : 0.98 }}
             >
-              {loading ? <Loader2 className="size-5 animate-spin" /> : <KeyRound className="size-5" />}
-              {loading ? 'Verificando...' : 'Acceder al panel'}
+              {api.loading ? <Loader2 className="size-5 animate-spin" /> : <KeyRound className="size-5" />}
+              {api.loading ? 'Verificando...' : 'Acceder al panel'}
             </motion.button>
           </div>
 
-          {error && (
+          {api.error && (
             <div className="mt-4 p-3 bg-red-500/10 border border-red-500/30 rounded-lg flex items-center gap-2">
               <AlertCircle className="size-4 text-red-400 flex-shrink-0" />
-              <p className="text-sm text-red-300">{error}</p>
+              <p className="text-sm text-red-300">{api.error}</p>
             </div>
           )}
         </motion.div>
@@ -305,6 +195,7 @@ export default function AdminDashboard() {
     );
   }
 
+  // ── Dashboard ────────────────────────────────────────────────────────────────
   return (
     <div className="h-full w-full bg-[#0F172A] flex overflow-hidden">
       {/* Sidebar */}
@@ -346,7 +237,7 @@ export default function AdminDashboard() {
               ))}
             </nav>
 
-            {/* API Key display */}
+            {/* API Key activa */}
             <div className="p-4 border-t border-slate-800">
               <p className="text-xs text-slate-400 mb-2">Admin Key activa</p>
               <div className="flex items-center gap-2 bg-slate-800 rounded-lg p-3">
@@ -365,9 +256,8 @@ export default function AdminDashboard() {
         )}
       </AnimatePresence>
 
-      {/* Main Content */}
+      {/* Contenido principal */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Header */}
         <header className="bg-slate-900 border-b border-slate-800 px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 hover:bg-slate-800 rounded-lg transition-colors">
@@ -377,12 +267,12 @@ export default function AdminDashboard() {
           </div>
           <div className="flex items-center gap-3">
             <button
-              onClick={refreshData}
-              disabled={loading}
+              onClick={() => api.refreshData()}
+              disabled={api.loading}
               className="p-2 hover:bg-slate-800 rounded-lg transition-colors"
               title="Refrescar datos"
             >
-              <RefreshCw className={`size-5 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`size-5 text-slate-400 ${api.loading ? 'animate-spin' : ''}`} />
             </button>
             <div className="flex items-center gap-2 px-3 py-1.5 bg-green-500/10 border border-green-500/30 rounded-full">
               <div className="size-2 bg-green-400 rounded-full animate-pulse" />
@@ -391,10 +281,9 @@ export default function AdminDashboard() {
           </div>
         </header>
 
-        {/* Content */}
         <div className="flex-1 overflow-y-auto">
           <div className="grid grid-cols-1 xl:grid-cols-4 gap-6 p-6">
-            {/* Main area */}
+            {/* Área principal */}
             <div className="xl:col-span-3 space-y-6">
 
               {/* Metric Cards */}
@@ -422,7 +311,7 @@ export default function AdminDashboard() {
                     <p className="text-slate-400 text-sm">Proyectos</p>
                     <Users className="size-5 text-blue-400" />
                   </div>
-                  <p className="text-3xl font-bold text-white">{projects.length}</p>
+                  <p className="text-3xl font-bold text-white">{api.projects.length}</p>
                   <p className="text-xs text-slate-500 mt-1">Activos</p>
                 </div>
 
@@ -436,7 +325,7 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              {/* Line Chart */}
+              {/* Gráfica de línea */}
               <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
                 <h3 className="text-lg font-bold text-white mb-6">Intentos de Auth (últimos 7 días)</h3>
                 <ResponsiveContainer width="100%" height={280}>
@@ -455,208 +344,262 @@ export default function AdminDashboard() {
                 </ResponsiveContainer>
               </div>
 
-              {/* Attempts Table */}
-              <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-                <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-                  <h3 className="text-lg font-bold text-white">Intentos Recientes</h3>
-                  <span className="text-xs text-slate-500">{allAttempts.length} total</span>
-                </div>
-
-                {allAttempts.length === 0 ? (
-                  <div className="p-12 text-center">
-                    <Clock className="size-12 text-slate-600 mx-auto mb-3" />
-                    <p className="text-slate-400">No hay intentos registrados aún</p>
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full">
-                      <thead>
-                        <tr className="border-b border-slate-800 bg-slate-800/50">
-                          {['Proyecto', 'Etapa', 'Estado', 'Detalle', 'Hace', 'Acción'].map(h => (
-                            <th key={h} className="text-left px-6 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                              {h}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800">
-                        {allAttempts.slice(0, 50).map((attempt, idx) => {
-                          const key = `${attempt.projectId}-${attempt.at}-${idx}`;
-                          return (
-                            <tr key={key}>
-                              <td className="px-6 py-4">
-                                <code className="text-sm text-slate-300 font-mono">{attempt.projectId}</code>
-                              </td>
-                              <td className="px-6 py-4">
-                                <code className="text-xs text-blue-300 font-mono bg-blue-500/10 px-2 py-1 rounded">
-                                  {attempt.stage}
-                                </code>
-                              </td>
-                              <td className="px-6 py-4">
-                                {attempt.status === 'ok' ? (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-500/10 border border-green-500/30 rounded-full text-green-400 text-xs font-semibold">
-                                    <CheckCircle className="size-3" /> OK
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-red-500/10 border border-red-500/30 rounded-full text-red-400 text-xs font-semibold">
-                                    <XCircle className="size-3" /> ERROR
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-6 py-4">
-                                <div className="flex items-center gap-2">
-                                  <code className="text-xs text-slate-400 font-mono bg-slate-800 px-2 py-1 rounded">
-                                    {attempt.detail}
-                                  </code>
-                                  <button onClick={() => copyToClipboard(attempt.detail)} className="p-1 hover:bg-slate-700 rounded transition-colors flex-shrink-0">
-                                    <Copy className="size-3 text-slate-500" />
-                                  </button>
-                                </div>
-                              </td>
-                              <td className="px-6 py-4">
-                                <span className="text-sm text-slate-400">{timeAgo(attempt.at)}</span>
-                              </td>
-                              <td className="px-6 py-4 text-center">
-                                <button
-                                  onClick={() => setExpandedAttempt(expandedAttempt === key ? null : key)}
-                                  className="p-2 hover:bg-slate-700 rounded-lg transition-colors"
-                                >
-                                  <Eye className="size-4 text-slate-400" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                    {/* Filas expandidas separadas del tbody para evitar errores de DOM */}
-                    {allAttempts.slice(0, 50).map((attempt, idx) => {
-                      const key = `${attempt.projectId}-${attempt.at}-${idx}`;
-                      if (expandedAttempt !== key) return null;
-                      return (
-                        <div key={`${key}-detail`} className="mx-6 mb-2 p-4 bg-slate-800/30 border border-slate-700 rounded-lg">
-                          <pre className="text-xs text-slate-300 font-mono overflow-x-auto">
-                            {JSON.stringify(attempt, null, 2)}
-                          </pre>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              {/* Tabla de intentos */}
+              <AttemptsTable
+                attempts={api.allAttempts}
+                expandedAttempt={expandedAttempt}
+                onToggleExpand={setExpandedAttempt}
+                timeAgo={timeAgo}
+              />
             </div>
 
-            {/* Right Sidebar - Projects */}
+            {/* Sidebar de proyectos */}
             <div className="xl:col-span-1">
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 sticky top-6">
-                <h3 className="text-lg font-bold text-white mb-4">Proyectos</h3>
-                <div className="space-y-3">
-                  {projects.length === 0 && !loading && (
-                    <p className="text-slate-400 text-sm text-center py-4">No hay proyectos</p>
-                  )}
-                  {loading && (
-                    <div className="flex items-center justify-center py-8">
-                      <Loader2 className="size-8 text-blue-500 animate-spin" />
-                    </div>
-                  )}
-
-                  {projects.map(project => (
-                    <div
-                      key={project.id}
-                      className="p-4 bg-slate-800/50 border border-slate-700 rounded-lg hover:border-slate-600 transition-colors"
-                    >
-                      <div className="flex items-start justify-between mb-2">
-                        <div className="flex-1 min-w-0">
-                          <h4 className="text-white font-semibold text-sm mb-1 truncate">{project.name}</h4>
-                          <code className="text-xs text-slate-500 font-mono">{project.id}</code>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-500/10 text-green-400 border border-green-500/30 ml-2 flex-shrink-0">
-                          activo
-                        </span>
-                      </div>
-
-                      {project.secret && (
-                        <div className="mt-2 mb-3">
-                          <p className="text-xs text-slate-500 mb-1">Secret:</p>
-                          <code className="text-xs text-slate-400 font-mono break-all">{project.secret.slice(0, 20)}...</code>
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between mt-3">
-                        <a
-                          href={`/?projectId=${project.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
-                        >
-                          Demo login →
-                        </a>
-                        <button
-                          onClick={() => rotateSecret(project.id)}
-                          className="p-1.5 hover:bg-slate-700 rounded transition-colors"
-                          title="Rotar JWT secret"
-                        >
-                          <RefreshCw className="size-3.5 text-slate-400" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* New Project Button */}
-                  {!showNewProject ? (
-                    <button
-                      onClick={() => setShowNewProject(true)}
-                      className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-all text-sm flex items-center justify-center gap-2"
-                    >
-                      <Plus className="size-4" /> Nuevo Proyecto
-                    </button>
-                  ) : (
-                    <AnimatePresence>
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="p-4 bg-slate-800 border border-slate-700 rounded-xl space-y-3"
-                      >
-                        <p className="text-sm font-semibold text-white">Nuevo Proyecto</p>
-                        <input
-                          type="text"
-                          value={newProjectName}
-                          onChange={e => setNewProjectName(e.target.value)}
-                          placeholder="Nombre (ej: Mi App)"
-                          className="w-full bg-slate-900 border border-slate-700 text-white text-sm rounded-lg px-3 py-2 outline-none focus:border-blue-500 placeholder-slate-500"
-                        />
-                        <input
-                          type="text"
-                          value={newProjectId}
-                          onChange={e => setNewProjectId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))}
-                          placeholder="project-id"
-                          className="w-full bg-slate-900 border border-slate-700 text-white text-sm rounded-lg px-3 py-2 outline-none focus:border-blue-500 placeholder-slate-500 font-mono"
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            onClick={createProject}
-                            disabled={creatingProject}
-                            className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-1"
-                          >
-                            {creatingProject ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-                            Crear
-                          </button>
-                          <button
-                            onClick={() => setShowNewProject(false)}
-                            className="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-lg text-sm transition-all"
-                          >
-                            <X className="size-4" />
-                          </button>
-                        </div>
-                      </motion.div>
-                    </AnimatePresence>
-                  )}
-                </div>
-              </div>
+              <ProjectsPanel
+                projects={api.projects}
+                loading={api.loading}
+                showNewProject={showNewProject}
+                newProjectName={newProjectName}
+                newProjectId={newProjectId}
+                creatingProject={creatingProject}
+                onSetShowNewProject={setShowNewProject}
+                onNameChange={setNewProjectName}
+                onIdChange={id => setNewProjectId(id.toLowerCase().replace(/[^a-z0-9-]/g, '-'))}
+                onCreateProject={handleCreateProject}
+                onRotateSecret={api.rotateSecret}
+              />
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Sub-componentes ──────────────────────────────────────────────────────────
+
+type AttemptsTableProps = {
+  attempts: ReturnType<typeof useAdminApi>['allAttempts'];
+  expandedAttempt: string | null;
+  onToggleExpand: (key: string | null) => void;
+  timeAgo: (at: string) => string;
+};
+
+function AttemptsTable({ attempts, expandedAttempt, onToggleExpand, timeAgo }: AttemptsTableProps) {
+  return (
+    <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+      <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+        <h3 className="text-lg font-bold text-white">Intentos Recientes</h3>
+        <span className="text-xs text-slate-500">{attempts.length} total</span>
+      </div>
+
+      {attempts.length === 0 ? (
+        <div className="p-12 text-center">
+          <Clock className="size-12 text-slate-600 mx-auto mb-3" />
+          <p className="text-slate-400">No hay intentos registrados aún</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-slate-800 bg-slate-800/50">
+                {['Proyecto', 'Etapa', 'Estado', 'Detalle', 'Hace', 'Acción'].map(h => (
+                  <th key={h} className="text-left px-6 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800">
+              {attempts.slice(0, 50).map((attempt, idx) => {
+                const key = `${attempt.projectId}-${attempt.at}-${idx}`;
+                return (
+                  <tr key={key}>
+                    <td className="px-6 py-4">
+                      <code className="text-sm text-slate-300 font-mono">{attempt.projectId}</code>
+                    </td>
+                    <td className="px-6 py-4">
+                      <code className="text-xs text-blue-300 font-mono bg-blue-500/10 px-2 py-1 rounded">
+                        {attempt.stage}
+                      </code>
+                    </td>
+                    <td className="px-6 py-4">
+                      {attempt.status === 'ok' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-500/10 border border-green-500/30 rounded-full text-green-400 text-xs font-semibold">
+                          <CheckCircle className="size-3" /> OK
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-red-500/10 border border-red-500/30 rounded-full text-red-400 text-xs font-semibold">
+                          <XCircle className="size-3" /> ERROR
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-2">
+                        <code className="text-xs text-slate-400 font-mono bg-slate-800 px-2 py-1 rounded">
+                          {attempt.detail}
+                        </code>
+                        <button onClick={() => copyToClipboard(attempt.detail)} className="p-1 hover:bg-slate-700 rounded transition-colors flex-shrink-0">
+                          <Copy className="size-3 text-slate-500" />
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="text-sm text-slate-400">{timeAgo(attempt.at)}</span>
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <button
+                        onClick={() => onToggleExpand(expandedAttempt === key ? null : key)}
+                        className="p-2 hover:bg-slate-700 rounded-lg transition-colors"
+                      >
+                        <Eye className="size-4 text-slate-400" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {attempts.slice(0, 50).map((attempt, idx) => {
+            const key = `${attempt.projectId}-${attempt.at}-${idx}`;
+            if (expandedAttempt !== key) return null;
+            return (
+              <div key={`${key}-detail`} className="mx-6 mb-2 p-4 bg-slate-800/30 border border-slate-700 rounded-lg">
+                <pre className="text-xs text-slate-300 font-mono overflow-x-auto">
+                  {JSON.stringify(attempt, null, 2)}
+                </pre>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type ProjectsPanelProps = {
+  projects: Project[];
+  loading: boolean;
+  showNewProject: boolean;
+  newProjectName: string;
+  newProjectId: string;
+  creatingProject: boolean;
+  onSetShowNewProject: (v: boolean) => void;
+  onNameChange: (v: string) => void;
+  onIdChange: (v: string) => void;
+  onCreateProject: () => void;
+  onRotateSecret: (id: string) => void;
+};
+
+function ProjectsPanel({
+  projects, loading, showNewProject, newProjectName, newProjectId,
+  creatingProject, onSetShowNewProject, onNameChange, onIdChange,
+  onCreateProject, onRotateSecret,
+}: ProjectsPanelProps) {
+  return (
+    <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 sticky top-6">
+      <h3 className="text-lg font-bold text-white mb-4">Proyectos</h3>
+      <div className="space-y-3">
+        {projects.length === 0 && !loading && (
+          <p className="text-slate-400 text-sm text-center py-4">No hay proyectos</p>
+        )}
+        {loading && (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 className="size-8 text-blue-500 animate-spin" />
+          </div>
+        )}
+
+        {projects.map(project => (
+          <div
+            key={project.id}
+            className="p-4 bg-slate-800/50 border border-slate-700 rounded-lg hover:border-slate-600 transition-colors"
+          >
+            <div className="flex items-start justify-between mb-2">
+              <div className="flex-1 min-w-0">
+                <h4 className="text-white font-semibold text-sm mb-1 truncate">{project.name}</h4>
+                <code className="text-xs text-slate-500 font-mono">{project.id}</code>
+              </div>
+              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-500/10 text-green-400 border border-green-500/30 ml-2 flex-shrink-0">
+                activo
+              </span>
+            </div>
+
+            {project.secret && (
+              <div className="mt-2 mb-3">
+                <p className="text-xs text-slate-500 mb-1">Secret:</p>
+                <code className="text-xs text-slate-400 font-mono break-all">{project.secret.slice(0, 20)}...</code>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between mt-3">
+              <a
+                href={`/?projectId=${project.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+              >
+                Demo login →
+              </a>
+              <button
+                onClick={() => onRotateSecret(project.id)}
+                className="p-1.5 hover:bg-slate-700 rounded transition-colors"
+                title="Rotar JWT secret"
+              >
+                <RefreshCw className="size-3.5 text-slate-400" />
+              </button>
+            </div>
+          </div>
+        ))}
+
+        {!showNewProject ? (
+          <button
+            onClick={() => onSetShowNewProject(true)}
+            className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-all text-sm flex items-center justify-center gap-2"
+          >
+            <Plus className="size-4" /> Nuevo Proyecto
+          </button>
+        ) : (
+          <AnimatePresence>
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="p-4 bg-slate-800 border border-slate-700 rounded-xl space-y-3"
+            >
+              <p className="text-sm font-semibold text-white">Nuevo Proyecto</p>
+              <input
+                type="text"
+                value={newProjectName}
+                onChange={e => onNameChange(e.target.value)}
+                placeholder="Nombre (ej: Mi App)"
+                className="w-full bg-slate-900 border border-slate-700 text-white text-sm rounded-lg px-3 py-2 outline-none focus:border-blue-500 placeholder-slate-500"
+              />
+              <input
+                type="text"
+                value={newProjectId}
+                onChange={e => onIdChange(e.target.value)}
+                placeholder="project-id"
+                className="w-full bg-slate-900 border border-slate-700 text-white text-sm rounded-lg px-3 py-2 outline-none focus:border-blue-500 placeholder-slate-500 font-mono"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={onCreateProject}
+                  disabled={creatingProject}
+                  className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-1"
+                >
+                  {creatingProject ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                  Crear
+                </button>
+                <button
+                  onClick={() => onSetShowNewProject(false)}
+                  className="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-lg text-sm transition-all"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </motion.div>
+          </AnimatePresence>
+        )}
       </div>
     </div>
   );

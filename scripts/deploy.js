@@ -29,7 +29,8 @@ async function main() {
 
   console.log("\nDesplegando IdentityAuth...");
   const IdentityAuth = await hre.ethers.getContractFactory("IdentityAuth");
-  const contract = await IdentityAuth.deploy();
+  // El deployer actúa como relayer inicial (puede cambiarse después con setRelayer)
+  const contract = await IdentityAuth.deploy(deployer.address);
   await contract.waitForDeployment();
   const contractAddress = await contract.getAddress();
   console.log(`✓ Contrato desplegado en: ${contractAddress}`);

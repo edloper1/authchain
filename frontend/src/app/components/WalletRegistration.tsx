@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Link2,
@@ -11,159 +11,28 @@ import {
   Copy,
   Sparkles,
 } from 'lucide-react';
-import { toast } from 'sonner';
-import { ethers } from 'ethers';
-import confetti from 'canvas-confetti';
-
-type RegistrationStatus = 'checking' | 'not-registered' | 'registered' | 'error';
-type TransactionState = 'idle' | 'pending' | 'mining' | 'success' | 'error';
-
-// ABI mínimo del contrato IdentityAuth
-const IDENTITY_AUTH_ABI = [
-  'function registerIdentity() external',
-  'function isRegistered(address user) external view returns (bool)',
-];
-
-const CONTRACT_ADDRESS: string = import.meta.env.VITE_CONTRACT_ADDRESS || '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+import { useIdentityContract } from '../../hooks/useIdentityContract';
+import { truncateAddress, copyToClipboard } from '../../lib/utils';
+import { CONTRACT_ADDRESS } from '../../lib/constants';
 
 export default function WalletRegistration() {
-  const [walletAddress, setWalletAddress] = useState('');
-  const [walletConnected, setWalletConnected] = useState(false);
-  const [balance, setBalance] = useState<string | null>(null);
-  const [registrationStatus, setRegistrationStatus] = useState<RegistrationStatus>('checking');
-  const [txState, setTxState] = useState<TransactionState>('idle');
-  const [txHash, setTxHash] = useState('');
   const [showRemixSection, setShowRemixSection] = useState(false);
-  const [miningProgress, setMiningProgress] = useState(0);
-  const [signer, setSigner] = useState<ethers.JsonRpcSigner | null>(null);
 
-  const chainId = parseInt(import.meta.env.VITE_CHAIN_ID || '31337');
-  const isMainnet = chainId === 11155111;
-  const etherscanBase = isMainnet
-    ? 'https://sepolia.etherscan.io'
-    : 'https://sepolia.etherscan.io'; // fallback
-
-  const truncateAddress = (addr: string) => `${addr.slice(0, 6)}...${addr.slice(-4)}`;
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    toast.success('Copiado', { duration: 2000 });
-  };
-
-  // Conectar wallet automáticamente si ya está disponible
-  useEffect(() => {
-    const autoConnect = async () => {
-      if (!window.ethereum) return;
-      try {
-        const accounts = await window.ethereum.request({ method: 'eth_accounts' }) as string[];
-        if (accounts.length > 0) {
-          await connectWallet();
-        } else {
-          setRegistrationStatus('error');
-        }
-      } catch { /* no conectado */ }
-    };
-    autoConnect();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Mining progress bar
-  useEffect(() => {
-    if (txState !== 'mining') return;
-    const interval = setInterval(() => {
-      setMiningProgress(prev => {
-        if (prev >= 95) { clearInterval(interval); return 95; }
-        return prev + 3;
-      });
-    }, 200);
-    return () => clearInterval(interval);
-  }, [txState]);
-
-  const connectWallet = async () => {
-    if (!window.ethereum) {
-      toast.error('MetaMask no detectado');
-      return;
-    }
-    try {
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      await provider.send('eth_requestAccounts', []);
-      const s = await provider.getSigner();
-      const address = await s.getAddress();
-      const balWei = await provider.getBalance(address);
-      const balEth = parseFloat(ethers.formatEther(balWei)).toFixed(4);
-
-      setSigner(s);
-      setWalletAddress(address);
-      setBalance(balEth);
-      setWalletConnected(true);
-
-      await checkRegistration(s, address);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(`Error conectando wallet: ${msg}`);
-      setRegistrationStatus('error');
-    }
-  };
-
-  const checkRegistration = async (s: ethers.JsonRpcSigner, address: string) => {
-    setRegistrationStatus('checking');
-    try {
-      const provider = s.provider;
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, IDENTITY_AUTH_ABI, provider);
-      const isRegistered = await contract.isRegistered(address) as boolean;
-      setRegistrationStatus(isRegistered ? 'registered' : 'not-registered');
-    } catch (e: unknown) {
-      console.warn('Error verificando registro on-chain:', e);
-      // Si falla la verificación (contrato no desplegado en esta red), mostrar not-registered
-      setRegistrationStatus('not-registered');
-    }
-  };
-
-  const registerIdentity = async () => {
-    if (!signer) {
-      toast.error('Conecta tu wallet primero');
-      return;
-    }
-
-    setTxState('pending');
-    setMiningProgress(0);
-
-    try {
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, IDENTITY_AUTH_ABI, signer);
-
-      toast.info('Confirma la transacción en MetaMask', { duration: 6000 });
-      const tx = await contract.registerIdentity() as ethers.TransactionResponse;
-
-      setTxHash(tx.hash);
-      setTxState('mining');
-      setMiningProgress(10);
-
-      toast.info(`Tx enviada: ${truncateAddress(tx.hash)}`, { duration: 5000 });
-
-      await tx.wait();
-      setMiningProgress(100);
-
-      setTxState('success');
-      setRegistrationStatus('registered');
-
-      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-      toast.success('¡Registro on-chain completado!', { duration: 5000 });
-    } catch (e: unknown) {
-      const error = e as { code?: number; message?: string };
-      setTxState('error');
-      if (error.code === 4001 || error.message?.includes('rejected') || error.message?.includes('denied')) {
-        toast.error('Transacción rechazada por el usuario');
-      } else {
-        toast.error(`Error en la transacción: ${error.message}`);
-      }
-    }
-  };
-
-  const resetDemo = () => {
-    setTxState('idle');
-    setMiningProgress(0);
-    if (signer && walletAddress) {
-      checkRegistration(signer, walletAddress);
-    }
-  };
+  const {
+    walletAddress,
+    walletConnected,
+    balance,
+    registrationStatus,
+    txState,
+    txHash,
+    miningProgress,
+    chainId,
+    isMainnet,
+    etherscanBase,
+    connectWallet,
+    registerIdentity,
+    resetDemo,
+  } = useIdentityContract();
 
   const remixCode = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
@@ -263,7 +132,7 @@ interface IIdentityAuth {
 
         {/* Step Guide */}
         <div className="space-y-6 mb-8">
-          {/* Step 1 */}
+          {/* Paso 1 */}
           <div className="flex gap-4">
             <div className="flex flex-col items-center">
               <div className={`size-10 rounded-full flex items-center justify-center ${walletConnected ? 'bg-green-500' : 'bg-slate-700'}`}>
@@ -281,7 +150,7 @@ interface IIdentityAuth {
             </div>
           </div>
 
-          {/* Step 2 */}
+          {/* Paso 2 */}
           <div className="flex gap-4">
             <div className="flex flex-col items-center">
               <div className={`size-10 rounded-full flex items-center justify-center ${walletConnected ? 'bg-blue-500 animate-pulse' : 'bg-slate-700'}`}>
@@ -301,7 +170,7 @@ interface IIdentityAuth {
                   </div>
                 </div>
               )}
-              {isMainnet && (
+              {isMainnet ? (
                 <div className="flex items-start gap-2 p-3 bg-slate-800 rounded-lg border border-slate-700">
                   <Sparkles className="size-4 text-amber-400 flex-shrink-0 mt-0.5" />
                   <div className="flex-1">
@@ -311,8 +180,7 @@ interface IIdentityAuth {
                     </a>
                   </div>
                 </div>
-              )}
-              {!isMainnet && (
+              ) : (
                 <div className="p-3 bg-slate-800 rounded-lg border border-slate-700">
                   <p className="text-sm text-slate-300">
                     Red local Hardhat — el gas es gratuito (cuentas de prueba pre-financiadas)
@@ -322,7 +190,7 @@ interface IIdentityAuth {
             </div>
           </div>
 
-          {/* Step 3 */}
+          {/* Paso 3 */}
           <div className="flex gap-4">
             <div className="flex flex-col items-center">
               <div className={`size-10 rounded-full flex items-center justify-center ${
@@ -386,7 +254,7 @@ interface IIdentityAuth {
           </div>
         </div>
 
-        {/* Remix IDE Alternative */}
+        {/* Alternativa Remix IDE */}
         <div className="border-t border-slate-800 pt-6">
           <button
             onClick={() => setShowRemixSection(!showRemixSection)}
@@ -431,7 +299,7 @@ interface IIdentityAuth {
         </div>
       </motion.div>
 
-      {/* Transaction State Overlay */}
+      {/* Overlay de estado de transacción */}
       <AnimatePresence>
         {(txState === 'pending' || txState === 'mining') && (
           <motion.div
